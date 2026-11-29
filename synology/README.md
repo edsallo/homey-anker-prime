@@ -17,12 +17,12 @@ Responsive Russian interface for the Anker Prime A2345. Synology hosts the web s
 
 ## Deployment
 
-Files on NAS: `/volume1/docker/anker-web`. Native Synology Node.js v22; service `anker-web.service`, running as `nobody`, automatically restarted on failure and started at boot. No separate Docker container needed.
+The dashboard runs in Synology Container Manager with Node.js 22 and `restart: unless-stopped`. The Compose project uses `/volume1/docker/anker-web` and runs as the DSM `nobody` account (UID/GID 99 on the tested NAS). Check these IDs with `id nobody` on your NAS before starting it. Only the history directory is mounted read-write. Host networking preserves the existing loopback nginx upstream and mDNS advertisement.
 
 - Backend binds `127.0.0.1:8787` only.
 - `/etc/nginx/conf.d/http.anker.conf` routes the requested hostname on port 80. Access restricted to `10.0.1.0/24` and loopback.
 - mDNS advertises only `anker.synology.local` → `10.0.1.20` on the NAS LAN interface, independently of Synology Avahi. No router changes.
-- `/usr/local/etc/rc.d/S99anker-web.sh` restores integration on boot if DSM regenerates nginx configuration. Templates are in `deploy/`.
+- `/usr/local/etc/rc.d/S99anker-web.sh` restores the nginx include on boot if DSM regenerates it. Docker starts the container. Templates are in `deploy/`.
 - `config.json` is private, mode 0600, owned by the service account; never place it in public/ or Git. Homey personal access token has `homey.app.control` scope. Homey does not support a per-app PAT scope on this firmware.
 - Browser receives no Anker password or Homey token. Protected Homey app endpoints `/api/app/com.ed.anker-prime/web` and `/web/control` require Homey authentication. HTTP UI is intended for the trusted home LAN, without an additional login. No WAN forwarding or public domain was configured.
 - Requests enforce an exact Host/Origin allowlist and a custom header for JSON writes, without cross-origin access. Only three static assets are exposed; no arbitrary proxy paths.
@@ -32,9 +32,32 @@ Config shape (use a real token only in the private NAS file):
 {"homey":"http://10.0.1.50","token":"PRIVATE_HOMEY_PAT","bind":"127.0.0.1","port":8787,"origins":["http://anker.synology.local"],"mdnsAddress":"10.0.1.20"}
 ```
 
-Update: copy application files (keep config.json), `npm ci --omit=dev` if dependencies change, then `sudo systemctl restart anker-web`. Check `sudo systemctl status anker-web` and `sudo journalctl -u anker-web`. On DSM updates, rerun `sudo /usr/local/etc/rc.d/S99anker-web.sh start` if needed.
+### Install or migrate on DSM
 
-Remove: stop/disable anker-web, remove its systemd unit, rc.d wrapper and nginx include, reload nginx, revoke the Homey API token named “Anker Synology dashboard”. Do not remove Homey port devices to uninstall the website: those hold the energy counters.
+Copy the application and deployment files to `/volume1/docker/anker-web`. Keep the existing `config.json` and `data/`. Install dependencies with `npm ci --omit=dev` in that directory. Ensure the configured container user can read the config and write the history directory, keeping both private.
+
+The commands below assume a root shell on DSM. For an existing native deployment, save the installed `S99anker-web.sh`, systemd unit and nginx include before switching. Pull the container image before stopping the old service.
+
+```sh
+export PATH="/var/packages/ContainerManager/target/usr/bin:$PATH"
+cd /volume1/docker/anker-web
+docker-compose config --quiet
+docker-compose pull
+# Existing native deployment only.
+systemctl disable anker-web.service
+systemctl stop anker-web.service
+# Fresh installations also need the nginx include.
+install -m 644 deploy/http.anker.conf /etc/nginx/conf.d/http.anker.conf
+nginx -t && nginx -s reload
+docker-compose -p anker-web up -d
+docker inspect -f '{{.State.Health.Status}} {{.HostConfig.RestartPolicy.Name}}' anker-web
+```
+
+For a fresh installation, skip the two `systemctl` commands. Once the container is healthy, verify the page, `/api/overview` and `/api/history/devices` from the LAN. Then install `deploy/S99anker-web.sh` at `/usr/local/etc/rc.d/S99anker-web.sh` with mode `0755` so DSM can restore the nginx include at boot. Container Manager must start at boot for Docker's restart policy to take effect.
+
+To roll back a migration, stop the Compose project, restore the saved boot script, and re-enable and start the native systemd service. Both deployments use the same history files.
+
+To update the application, copy the new files, run `npm ci --omit=dev` if dependencies changed, and restart the Compose service. To uninstall, run `docker-compose -p anker-web down`, remove the boot script and nginx include, reload nginx, and revoke the dashboard's Homey token. Keep the Homey port devices to preserve their energy counters.
 
 ## Verification
 

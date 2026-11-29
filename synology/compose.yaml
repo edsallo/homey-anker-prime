@@ -1,0 +1,22 @@
+services:
+  anker-web:
+    image: node:22-bookworm-slim
+    container_name: anker-web
+    restart: unless-stopped
+    network_mode: host
+    user: "99:99"
+    init: true
+    working_dir: /app
+    command: ["node", "server.js"]
+    volumes:
+      - /volume1/docker/anker-web:/app:ro
+      - /volume1/docker/anker-web/data:/app/data:rw
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8787/',{headers:{Host:'anker.synology.local'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
