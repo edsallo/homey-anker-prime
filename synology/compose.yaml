@@ -1,7 +1,7 @@
 services:
   anker-web:
     image: node:22-bookworm-slim
-    container_name: anker-web
+    container_name: anker-homey-dashboard
     restart: unless-stopped
     network_mode: host
     user: "99:99"

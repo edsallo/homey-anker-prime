@@ -17,7 +17,7 @@ Responsive Russian interface for the Anker Prime A2345. Synology hosts the web s
 
 ## Deployment
 
-The dashboard runs in Synology Container Manager with Node.js 22 and `restart: unless-stopped`. The Compose project uses `/volume1/docker/anker-web` and runs as the DSM `nobody` account (UID/GID 99 on the tested NAS). Check these IDs with `id nobody` on your NAS before starting it. Only the history directory is mounted read-write. Host networking preserves the existing loopback nginx upstream and mDNS advertisement.
+The dashboard runs in Synology Container Manager with Node.js 22 and `restart: unless-stopped`. The container is named `anker-homey-dashboard`. The Compose project uses `/volume1/docker/anker-web` and runs as the DSM `nobody` account (UID/GID 99 on the tested NAS). Check these IDs with `id nobody` on your NAS before starting it. Only the history directory is mounted read-write. Host networking preserves the existing loopback nginx upstream and mDNS advertisement.
 
 - Backend binds `127.0.0.1:8787` only.
 - `/etc/nginx/conf.d/http.anker.conf` routes the requested hostname on port 80. Access restricted to `10.0.1.0/24` and loopback.
@@ -50,7 +50,7 @@ systemctl stop anker-web.service
 install -m 644 deploy/http.anker.conf /etc/nginx/conf.d/http.anker.conf
 nginx -t && nginx -s reload
 docker-compose -p anker-web up -d
-docker inspect -f '{{.State.Health.Status}} {{.HostConfig.RestartPolicy.Name}}' anker-web
+docker inspect -f '{{.State.Health.Status}} {{.HostConfig.RestartPolicy.Name}}' anker-homey-dashboard
 ```
 
 For a fresh installation, skip the two `systemctl` commands. Once the container is healthy, verify the page, `/api/overview` and `/api/history/devices` from the LAN. Then install `deploy/S99anker-web.sh` at `/usr/local/etc/rc.d/S99anker-web.sh` with mode `0755` so DSM can restore the nginx include at boot. Container Manager must start at boot for Docker's restart policy to take effect.
