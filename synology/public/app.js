@@ -20,12 +20,12 @@ function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clearTimeou
 async function api(action,args={}){const r=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json','X-Anker-Request':'1'},body:JSON.stringify({id:state.id,action,args})});const data=await r.json();if(!r.ok)throw Error(data.error||'Команда не выполнена');return data;}
 function failure(e){$('#error').textContent=e.message;$('#error').hidden=false;const p=$('#panel-error');if(p)p.textContent=e.message;}
 async function run(action,args,close=false){if(busy)return;busy=true;setDisabled();try{await api(action,args);$('#error').hidden=true;toast('Сохранено');if(close)$('#panel').close();await refresh();}catch(e){failure(e);}finally{busy=false;setDisabled();}}
-function setDisabled(){const offline=!state||state.stale||Date.now()-lastSuccess>12000;document.body.classList.toggle('offline',offline);document.querySelectorAll('[data-control]').forEach(el=>el.disabled=busy||offline);$('#mode').disabled=busy||offline;$('#settings-open').disabled=!state||busy;}
+function setDisabled(){const offline=!state||state.stale||Date.now()-lastSuccess>12000;document.body.classList.toggle('offline',offline);document.querySelectorAll('[data-control]').forEach(el=>el.disabled=busy||offline||el.dataset.invalid==='1');$('#mode').disabled=busy||offline;$('#settings-open').disabled=!state||busy;}
 function portMarkup(p){const a=p==='A';return `<article class="port" data-port="${p}"><div class="port-head"><span class="port-icon ${a?'usb-a':''}" aria-hidden="true"></span><div><h3>${a?'USB-A · A1 + A2':p}</h3><p class="port-name"></p></div><div class="port-controls"><button class="timer-button" type="button" aria-label="Таймер ${a?'A1 и A2':p}" title="Таймер выключения" data-control><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6M12 6a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 4v4l3 2M18 5l2 2"/></svg><span class="timer-remaining"></span></button><button class="switch" role="switch" aria-label="Питание ${a?'A1 и A2':p}" aria-checked="false" data-control></button></div></div>${a?'<div class="a-readings">'+['A1','A2'].map(x=>`<div><p class="a-label">${x}</p><div class="readout"><strong data-power="${x}">—</strong><span>Вт</span></div><p class="electrical" data-electrical="${x}">— В · — А</p></div>`).join('')+'</div>':`<div class="readout"><strong data-power="${p}">—</strong><span>Вт</span></div><p class="electrical" data-electrical="${p}">— В · — А</p>`}<div class="device-identity"><span class="device-model muted"></span><button class="link identify" type="button">Указать модель</button></div><div class="limit"><div class="limit-label"><label for="limit-${p}">Лимит мощности</label><span class="saved-limit"></span></div><div class="limit-edit">${a?'<select id="limit-A" aria-label="Лимит USB-A" data-control><option value="0">0 Вт</option><option value="15">15 Вт</option><option value="24">24 Вт</option></select>':`<button class="step minus" aria-label="Уменьшить лимит ${p} на 5 Вт" data-control>−</button><input id="limit-${p}" aria-label="Лимит ${p}, Вт" type="number" min="${p==='C1'?5:15}" max="${p==='C1'?140:100}" step="5" inputmode="numeric" data-control><button class="step plus" aria-label="Увеличить лимит ${p} на 5 Вт" data-control>+</button>`}<button class="apply" data-control>Задать</button></div></div><div class="energy"><span class="muted">Энергия</span><span class="energy-value">— Вт·ч</span></div><div class="port-bottom"><button class="link details" data-control>Таймер и расписание</button><a class="link" href="/history?port=${p==='A'?'A1':p}">График</a><button class="link reset">Сброс энергии</button></div></article>`;}
 $('#ports').innerHTML=groups.map(portMarkup).join('');
 for(const p of groups){const card=$(`[data-port="${p}"]`),input=card.querySelector('input,select');input.addEventListener('input',()=>input.dataset.dirty='1');for(const [cls,delta] of [['minus',-5],['plus',5]])card.querySelector('.'+cls)?.addEventListener('click',()=>{const current=Number(input.value);input.value=Math.max(Number(input.min),Math.min(Number(input.max),delta>0?(Math.floor(current/5)+1)*5:(Math.ceil(current/5)-1)*5));input.dataset.dirty='1';});card.querySelector('.switch').onclick=()=>run('power',{port:p,on:!state.groups[p]?.on});card.querySelector('.apply').onclick=()=>previewLimit(p,input);card.querySelector('.timer-button').onclick=()=>portPanel(p,true);card.querySelector('.details').onclick=()=>portPanel(p);card.querySelector('.reset').onclick=()=>resetPanel(p);}
 function render(){if(!state)return;const fresh=!state.stale;const thermalFresh=fresh&&Date.now()-state.settings.overTemperatureUpdated<=45000&&typeof state.settings.overTemperature==='boolean';const thermal=$('#thermal-status');thermal.textContent=thermalFresh?(state.settings.overTemperature?'Перегрев':'Перегрев не обнаружен'):'Перегрев: нет данных';thermal.classList.toggle('overheating',thermalFresh&&state.settings.overTemperature);thermal.setAttribute('aria-live',thermalFresh&&state.settings.overTemperature?'assertive':'polite');$('#dot').className=fresh?'online':'';$('#connection').textContent=fresh?'На связи':'Нет связи';$('#total').textContent=fresh?n(state.total,1):'—';$('#active-count').textContent=`${physical.filter(p=>state.ports[p]?.active).length} из 6 портов заряжают`;if(document.activeElement!==$('#mode'))$('#mode').value=String(state.settings.mode||1);const custom=state.settings.mode===5;document.body.classList.toggle("custom-mode",custom);$('#mode option[value="5"]').disabled=!!state.experimental?.ready&&!state.experimental.customEnabled;const profile=state.settings.customProfile?.slice(2)||[];$('#budget').textContent=custom?`${n(profile.reduce((a,b)=>a+b,0),0)} / 250 Вт`:'Автоматически';$('#budget-bar').hidden=!custom;$('#legend').hidden=!custom;const bar=$('#budget-bar');bar.replaceChildren();groups.forEach((p,i)=>{const e=document.createElement('span');e.style.width=(profile[i]||0)/250*100+'%';e.style.background=`var(--${p.toLowerCase()})`;e.title=p+': '+profile[i]+' Вт';bar.append(e);});$('#legend').innerHTML=groups.map((p,i)=>`<span><i class="legend-${p}"></i>${p==='A'?'USB-A':p} ${n(profile[i],0)}</span>`).join('');groups.forEach(p=>$(`.legend-${p}`).style.background=`var(--${p.toLowerCase()})`);$('#budget-note').textContent=state.settings.mode===5?'Пользовательские лимиты активны.':'Мощность распределяет зарядка. Для настройки лимитов выберите пользовательский режим.';
- groups.forEach((p,i)=>{const c=$(`[data-port="${p}"]`),input=c.querySelector('input,select');const identity=state.identification?.[p],row=c.querySelector('.device-identity');row.hidden=p==='A'||!identity?.connected;row.querySelector('.device-model').textContent=[identity?.manufacturer,identity?.model].filter(Boolean).filter((v,i,a)=>i===0||!v.startsWith(a[0]+' ')).join(' · ')||'Устройство подключено';row.querySelector('.identify').hidden=!identity?.key;row.querySelector('.identify').textContent=identity?.model?'Уточнить':'Указать модель';row.querySelector('.identify').onclick=()=>identityPanel(p);c.querySelector('.switch').setAttribute('aria-checked',String(!!state.groups[p]?.on));c.querySelector('.port-name').textContent=p==='A'?'Общее управление двумя портами':(state.labels['label_'+p]||'USB-C · '+(state.groups[p]?.on?'включён':'выключен'));c.querySelector('.limit-edit').hidden=!custom;c.querySelector('.limit-label label').textContent=custom?'Лимит мощности':'Распределение мощности';c.querySelector('.saved-limit').textContent=custom?(Number.isFinite(profile[i])?n(profile[i],0)+' Вт сохранено':'—'):'Автоматически';if(!input.dataset.dirty&&document.activeElement!==input&&Number.isFinite(profile[i]))input.value=profile[i];c.querySelector('.energy-value').innerHTML=state.energy[p]?'<span title="Энергия, отданная портом после сброса счётчика">'+n(state.energy[p].wh)+' Вт·ч</span> · <span title="Приблизительный эквивалент ёмкости при 3,7 В, без учёта потерь зарядки">≈ '+n(state.energy[p].wh/3.7*1000,0)+' мА·ч</span>':'Нет счётчика';c.querySelector('.reset').disabled=!state.energy[p]||busy;const g=state.groups[p];updateTimer(p);c.querySelector('.details').textContent=g?.start?.enabled||g?.end?.enabled?'Расписание включено':'Расписание';});document.querySelectorAll('.a-label').forEach((el,i)=>{const p='A'+(i+1);el.textContent=p+(state.labels['label_'+p]?' · '+state.labels['label_'+p]:'');});physical.forEach(p=>{const v=state.ports[p],valid=fresh&&v&&Date.now()-v.updated<45000;$(`[data-power="${p}"]`).textContent=valid?n(v.power):'—';const electrical=valid&&!(v.active===false&&v.voltage===0&&v.power===0);$(`[data-electrical="${p}"]`).textContent=electrical?`${n(v.voltage)} В · ${n(v.current)} А`:'— В · — А';});$('#updated').textContent='Обновлено '+new Date(state.updated).toLocaleTimeString((window.ankerLocale||'ru-RU'))+' · через Homey';setDisabled();}
+ groups.forEach((p,i)=>{const c=$(`[data-port="${p}"]`),input=c.querySelector('input,select');const identity=state.identification?.[p],row=c.querySelector('.device-identity');row.hidden=p==='A'||!identity?.connected;row.querySelector('.device-model').textContent=[identity?.manufacturer,identity?.model].filter(Boolean).filter((v,i,a)=>i===0||!v.startsWith(a[0]+' ')).join(' · ')||'Устройство подключено';row.querySelector('.identify').hidden=!identity?.key;row.querySelector('.identify').textContent=identity?.model?'Уточнить':'Указать модель';row.querySelector('.identify').onclick=()=>identityPanel(p);c.querySelector('.switch').setAttribute('aria-checked',String(!!state.groups[p]?.on));c.querySelector('.port-name').textContent=p==='A'?'Общее управление двумя портами':(state.labels['label_'+p]||'USB-C · '+(state.groups[p]?.on?'включён':'выключен'));c.querySelector('.limit-edit').hidden=!custom;c.querySelector('.limit-label label').textContent=custom?'Лимит мощности':'Распределение мощности';c.querySelector('.saved-limit').textContent=custom?(Number.isFinite(profile[i])?n(profile[i],0)+' Вт сохранено':'—'):'Автоматически';if(!input.dataset.dirty&&document.activeElement!==input&&Number.isFinite(profile[i]))input.value=profile[i];c.querySelector('.energy-value').innerHTML=state.energy[p]?'<span title="Энергия, отданная портом после сброса счётчика">'+n(state.energy[p].wh)+' Вт·ч</span> · <span title="Приблизительный эквивалент ёмкости при 3,7 В, без учёта потерь зарядки">≈ '+n(state.energy[p].wh/3.7*1000,0)+' мА·ч</span>':'Нет счётчика';c.querySelector('.reset').disabled=!state.energy[p]||busy;const g=state.groups[p];updateTimer(p);c.querySelector('.details').textContent=g?.start?.enabled||g?.end?.enabled?'Расписание включено':'Расписание';});document.querySelectorAll('.a-label').forEach((el,i)=>{const p='A'+(i+1);el.textContent=p+(state.labels['label_'+p]?' · '+state.labels['label_'+p]:'');});physical.forEach(p=>{const v=state.ports[p],valid=fresh&&v&&Date.now()-v.updated<45000;$(`[data-power="${p}"]`).textContent=valid?n(v.power):'—';const electrical=valid&&!(v.active===false&&v.voltage===0&&v.power===0);$(`[data-electrical="${p}"]`).textContent=electrical?`${n(v.voltage)} В · ${n(v.current)} А`:'— В · — А';});$('#updated').textContent='Обновлено '+new Date(state.updated).toLocaleTimeString((window.ankerLocale||'ru-RU'))+' · через Homey';updateProfilePreviews();setDisabled();}
 async function refresh(){if(polling)return;polling=true;try{const r=await fetch('/api/overview');const data=await r.json();if(!r.ok)throw Error(data.error||'Нет связи');if(!data.configured){location.replace('/setup');return;}meta=data;lastSuccess=Date.now();if(pollFailed){pollFailed=false;$('#error').hidden=true;}if(!data.devices.length)throw Error('Добавьте зарядку A2345 в приложении Anker для Homey.');selected=selected||data.devices[0].id;state=data.devices.find(d=>d.id===selected)||data.devices[0];const sel=$('#charger');if(sel.options.length!==data.devices.length){sel.replaceChildren(...data.devices.map(d=>new Option(d.name,d.id)));}sel.hidden=data.devices.length<2;render();}catch(e){pollFailed=true;if(state)state.stale=true;$('#dot').className='';$('#connection').textContent='Нет связи с Homey';failure(e);setDisabled();if(state)render();}finally{polling=false;}}
 $('#charger').onchange=e=>{selected=e.target.value;document.querySelectorAll('[data-dirty]').forEach(e=>delete e.dataset.dirty);refresh();};$('#mode').onchange=e=>run('mode',{value:Number(e.target.value)});$('#panel-close').onclick=()=>$('#panel').close();
 function openPanel(title,html,kicker='ANKER PRIME'){if(busy)return;$('#panel-title').textContent=title;$('#panel-kicker').textContent=kicker;$('#panel-body').innerHTML=html+'<p id="panel-error" class="panel-error" role="alert"></p>';$('#panel').showModal();setDisabled();}
@@ -49,21 +49,153 @@ function bindExperimental(){
  document.querySelectorAll('[data-experimental]').forEach(el=>el.onchange=async()=>{await run('experimental',{setting:el.dataset.experimental,enabled:el.checked});if(state.experimental?.ready){document.querySelectorAll('[data-experimental]').forEach(input=>{input.checked=state.experimental[input.dataset.experimental];const blocked=input.dataset.experimental==='identification'&&state.experimental.compatibility;if(blocked)input.removeAttribute('data-control');else input.setAttribute('data-control','');input.disabled=blocked||state.stale||busy;});}});
  $('#experimental-reload').onclick=async()=>{await run('experimental_refresh',{});if(!state.experimental?.stale)$('#settings-open').click();};
 }
-function profileSummary(p){return (p.power_settings||[]).map(s=>esc(s.name)+': '+n(s.power,0)+' Вт').join(' · ');}
+const profileText=(ru,en)=>window.ankerLocale==='en-US'?en:ru;
+const watts=value=>value+' '+profileText('Вт','W');
+const portLabel=port=>port==='A'?'A1 + A2':port;
+const flagNames=['SCP','UFCS','PD 12V','PPS 11V','PPS 16V','PPS 20V','Huawei','Xiaomi'];
+
+function configurationChanges(before,after) {
+ const changes=[];
+ if(before.profile[0]!==after.profile[0]) changes.push(profileText('Слот ','Slot ')+before.profile[0]+' → '+after.profile[0]);
+ if(before.profile[1]!==after.profile[1]) changes.push(profileText('Автовыход ','Auto-exit ')+(after.profile[1]?profileText('вкл.','on'):profileText('выкл.','off')));
+ groups.forEach((g,i)=>{
+  if(before.profile[i+2]!==after.profile[i+2]) changes.push(portLabel(g)+' '+before.profile[i+2]+' → '+watts(after.profile[i+2]));
+  if(g==='A') return;
+  const offset=i*3;
+  const changed=before.protocols[offset]^after.protocols[offset];
+  flagNames.forEach((flag,j)=>{if(changed&(1<<j)) changes.push(g+' '+flag+' '+(after.protocols[offset]&(1<<j)?profileText('вкл.','on'):profileText('выкл.','off')));});
+  if(before.protocols[offset+1]!==after.protocols[offset+1]||before.protocols[offset+2]!==after.protocols[offset+2]) changes.push(g+' '+profileText('дополнительные протоколы','additional protocols'));
+ });
+ return changes;
+}
+function updateProfilePreviews() {
+ const settings=state.settings;
+ const comparable=!state.stale && Date.now()-state.statusUpdated<=45000 &&
+  settings.customProfile?.length===7 && settings.customProtocols?.length===12;
+ const current={profile:settings.customProfile,protocols:settings.customProtocols};
+ if(comparable && settings.mode===5 && state.experimental?.ready && !state.experimental.stale){
+  const active=state.experimental.profiles.find(p=>p.configuration && !configurationChanges(current,p.configuration).length);
+  if(active) $('#budget-note').textContent=profileText('Настройки совпадают с профилем «','Settings match profile “')+active.name+profileText('».','”.');
+ }
+ for(const el of document.querySelectorAll('.profile-preview')){
+  const config=el.snapshot, modes=$('#mode').options;
+  let message;
+  if(!config || !comparable) {
+   message=profileText('Сравнение с зарядкой недоступно.','Charger comparison unavailable.');
+  } else {
+   const changes=configurationChanges(current,config);
+   if(settings.mode!==5){
+    const mode=Array.from(modes).find(o=>Number(o.value)===settings.mode)?.textContent;
+    changes.unshift((mode||'—')+' → '+profileText('Пользовательский','Custom'));
+   }
+   message=changes.length?changes.join(' · '):profileText('Активен · зарядка подтверждает эти настройки','Active · charger settings match');
+  }
+  if(el.textContent!==message) el.textContent=message;
+ }
+}
+function profileConflict(previous,current,onReload){
+ const panel=$('#panel-error');
+ const differences=[];
+ if(current && previous){
+  if(current.name!==previous.name) differences.push(previous.name+' → '+current.name);
+  if(current.configuration && previous.configuration) differences.push(...configurationChanges(previous.configuration,current.configuration));
+ }
+ const reason=current?profileText('Профиль изменён в Anker.','Profile changed in Anker.'):profileText('Профиль удалён в Anker.','Profile deleted in Anker.');
+ panel.textContent=[reason,...differences].join(' ');
+ const reload=document.createElement('button');reload.className='secondary';
+ reload.textContent=current?profileText('Загрузить из Anker','Load from Anker'):profileText('К списку профилей','Back to profiles');
+ reload.onclick=()=>current?onReload(current):profilesPanel();
+ panel.append(document.createElement('br'),reload);
+}
+async function submitProfile(action,args,previous,onReload){
+ if(busy)return;
+ busy=true;setDisabled();
+ try{
+  const result=await api(action,args);
+  if(result.code==='profile_conflict'){profileConflict(previous,result.current,onReload);return;}
+  if(result.code==='slot_occupied'){failure(Error(profileText('Слот уже занят. Откройте список профилей заново.','Slot already taken. Reopen the profiles list.')));return;}
+  if(!result.ok)throw Error(profileText('Команда не подтверждена.','Command was not confirmed.'));
+  let message;
+  if(result.confirmed==='applied')message=profileText('Зарядка подтвердила профиль ','Charger confirmed profile ')+result.name;
+  else if(result.confirmed==='deleted')message=profileText('Профиль удалён из Anker','Profile deleted from Anker');
+  else message=profileText('Профиль сохранён в Anker','Profile saved to Anker');
+  if(result.refreshPending)message+=' · '+profileText('Список обновится позже','The list will refresh later');
+  $('#panel').close();$('#error').hidden=true;toast(message);await refresh();
+ }catch(e){failure(e);}finally{busy=false;setDisabled();}
+}
 async function profilesPanel(){
- try{await api('experimental_refresh');await refresh();}catch(e){failure(e);return;}
- const x=state.experimental;
- openPanel('Профили Anker',`<p class="muted">До четырёх профилей, общих с приложением Anker. Сохранение не меняет текущую зарядку; «Применить» включает профиль.</p>${!x.customEnabled?'<p class="notice">Включите пользовательские профили: Настройки → Тестовые.</p>':''}${x.profiles.map(p=>`<section class="form-section"><h3>${esc(p.name)} <span class="muted">№ ${p.number}</span></h3><p>${profileSummary(p)}</p><p class="muted">Автовыход: ${p.auto_exit?'включён':'выключен'}</p><div class="buttons"><button class="primary profile-apply" data-id="${esc(p.id)}" ${x.customEnabled?'data-control':'disabled'}>Применить</button><button class="secondary profile-edit" data-id="${esc(p.id)}">Изменить</button><button class="link profile-delete" data-id="${esc(p.id)}">Удалить</button></div></section>`).join('')||'<p class="notice">Сохранённых профилей пока нет.</p>'}<div class="profile-create"><button id="profile-new" class="secondary" ${x.profiles.length>=4?'disabled':''}>Создать профиль</button>`);
- document.querySelectorAll('.profile-apply').forEach(b=>b.onclick=()=>run('profile_apply',{id:b.dataset.id},true));
- document.querySelectorAll('.profile-edit').forEach(b=>b.onclick=()=>profileEdit(x.profiles.find(p=>String(p.id)===b.dataset.id)));
- document.querySelectorAll('.profile-delete').forEach(b=>b.onclick=()=>{const p=x.profiles.find(p=>String(p.id)===b.dataset.id);openPanel('Удалить профиль?',`<p>«${esc(p.name)}» будет удалён из аккаунта Anker. Сохранённая запись будет удалена из облака.</p><button id="profile-delete-confirm" class="primary" data-control>Удалить</button>`);$('#profile-delete-confirm').onclick=()=>run('profile_delete',{id:p.id},true);});
+ let x;
+ try{const response=await api('experimental_refresh');x=response.experimental; if(!x){await refresh();x=state.experimental;}}catch(e){failure(e);return;}
+ const slots=[1,2,3,4],free=slots.find(slot=>!x.profiles.some(p=>p.number===slot));
+ const cards=x.profiles.map(p=>{
+  const summary=groups.map(g=>portLabel(g)+' '+watts(p.power_settings.find(s=>s.name===g)?.power??'—')).join(' · ');
+  return `<section class="form-section" data-profile="${esc(p.id)}"><h3>${esc(p.name)} <span class="muted">№ ${p.number}</span></h3><p>${esc(summary)}</p>
+   <p class="muted">${profileText('Автовыход','Auto-exit')} · ${p.auto_exit?profileText('включён','on'):profileText('выключен','off')}</p>
+   <p class="notice profile-preview"></p><div class="buttons">
+   <button class="primary profile-apply" ${x.customEnabled&&p.configuration?'data-control':'disabled'}>Применить</button>
+   <button class="secondary profile-edit">Изменить</button><button class="secondary profile-copy" ${free&&p.configuration?'':'disabled'}>${profileText('Создать копию','Duplicate')}</button>
+   <button class="link profile-delete">Удалить</button></div></section>`;
+ }).join('');
+ openPanel('Профили Anker',`<p class="muted">${profileText('Занято слотов','Slots used')} ${x.profiles.length} / 4</p>
+  ${!x.customEnabled?'<p class="notice">Включите пользовательские профили: Настройки → Тестовые.</p>':''}
+  ${cards||'<p class="notice">Сохранённых профилей пока нет.</p>'}
+  <button id="profile-new" class="secondary" ${free?'':'disabled'}>Создать профиль</button>`);
+ const sections=document.querySelectorAll('[data-profile]');
+ for(const [i,p] of x.profiles.entries()){
+  const section=sections[i];
+  section.querySelector('.profile-preview').snapshot=p.configuration;
+  section.querySelector('.profile-apply').onclick=()=>submitProfile('profile_apply',{id:p.id,expectedRevision:p.revision},p,profilesPanel);
+  section.querySelector('.profile-edit').onclick=()=>profileEdit(p);
+  section.querySelector('.profile-copy').onclick=()=>copyProfile(p,free);
+  section.querySelector('.profile-delete').onclick=()=>{
+   openPanel('Удалить профиль?',`<p>${esc(p.name)} · № ${p.number}</p><button id="profile-delete-confirm" class="primary" data-control>Удалить</button>`);
+   $('#profile-delete-confirm').onclick=()=>submitProfile('profile_delete',{id:p.id,expectedRevision:p.revision},p,profilesPanel);
+  };
+ }
+ updateProfilePreviews();
  $('#profile-new').onclick=()=>profileEdit(null);
+}
+function copyProfile(p,slot){
+ const prefix=profileText('Копия ','Copy of ');
+ openPanel(profileText('Копия профиля','Duplicate profile'),`<p>${esc(p.name)} · № ${p.number} → № ${slot}</p>
+  <label class="field">Название<input id="copy-name" required maxlength="40" value="${esc((prefix+p.name).slice(0,40))}"></label>
+  <p class="muted">${profileText('В копию войдут лимиты, протоколы и автовыход.','The copy includes limits, protocols and auto-exit.')}</p>
+  <button id="copy-save" class="primary" data-control>${profileText('Сохранить копию','Save copy')}</button>`);
+ $('#copy-save').onclick=()=>{
+  const input=$('#copy-name');if(!input.reportValidity())return;
+  submitProfile('profile_duplicate',{id:p.id,expectedRevision:p.revision,name:input.value,targetSlot:slot},p,current=>copyProfile(current,slot));
+ };
 }
 function profileEdit(p){
  const current=state.settings.customProfile?.slice(2)||[];
  const powers=groups.map((g,i)=>p?.power_settings?.find(x=>x.name===g)?.power??current[i]??0);
- openPanel(p?'Изменить профиль':'Сохранить профиль',`<label class="field">Название<input id="profile-name" maxlength="40" required value="${esc(p?.name||'')}"></label><label class="field">Автоматический выход<input id="profile-auto" type="checkbox" ${(p?p.auto_exit:state.settings.customProfile?.[1])?'checked':''}></label><section class="form-section"><h3>Лимиты сохранённого профиля</h3>${groups.map((g,i)=>g==='A'?selectField('profile-power-A','A1 + A2 · общий лимит',[[0,'0 Вт'],[15,'15 Вт'],[24,'24 Вт']],powers[i]):`<label class="field">${g} · Вт<input id="profile-power-${g}" type="number" min="0" max="${g==='C1'?140:100}" step="5" required value="${powers[i]}" data-control></label>`).join('')}<p class="muted">USB-C — шаг 5 Вт. Суммарно до 250 Вт. Протоколы сохраняются. Сохранение не переключает зарядку; для включения профиля нажмите «Применить».</p></section><button id="profile-save" class="primary" data-control>Сохранить в Anker</button>`);
- $('#profile-save').onclick=()=>{const el=$('#profile-name');if(!el.reportValidity())return;const inputs=groups.map(g=>$('#profile-power-'+g));if(inputs.some(e=>!e.reportValidity()))return;run(p?'profile_update':'profile_save',{id:p?.id,name:el.value,autoExit:$('#profile-auto').checked,fromCurrent:false,powers:Object.fromEntries(groups.map((g,i)=>[g,Number(inputs[i].value)]))},true);};
+ const limits=groups.map((g,i)=>g==='A'?
+  selectField('profile-power-A','A1 + A2 · '+profileText('общий лимит','shared limit'),[[0,watts(0)],[15,watts(15)],[24,watts(24)]],powers[i]):
+  `<label class="field">${g} · ${profileText('Вт','W')}<input id="profile-power-${g}" type="number" min="0" max="${g==='C1'?140:100}" step="1" required value="${Number(powers[i])}" data-control></label>`
+ ).join('');
+ openPanel(p?'Изменить профиль':'Сохранить профиль',`<label class="field">Название<input id="profile-name" maxlength="40" required value="${esc(p?.name||'')}"></label>
+  <label class="field">Автоматический выход<input id="profile-auto" type="checkbox" ${(p?p.auto_exit:state.settings.customProfile?.[1])?'checked':''}></label>
+  <section class="form-section"><h3>Лимиты сохранённого профиля</h3>${limits}
+  <output id="profile-budget" class="notice" aria-live="polite"></output><p class="muted">${profileText('USB-C · шаг 5 Вт','USB-C · 5 W increments')}</p></section>
+  <button id="profile-save" class="primary" data-control>Сохранить в Anker</button>`);
+ const inputs=groups.map(g=>$('#profile-power-'+g)),save=$('#profile-save');
+ function budget(){
+  const values=inputs.map(el=>el.value===''?NaN:Number(el.value));
+  for(let i=0;i<4;i++){
+   const v=values[i],unchanged=p&&v===powers[i];
+   inputs[i].setCustomValidity(Number.isInteger(v)&&v%5&&!unchanged?profileText('Укажите лимит с шагом 5 Вт.','Use 5 W increments.'):'');
+  }
+  const total=values.reduce((sum,v)=>sum+v,0),remaining=250-total;
+  const text=Number.isFinite(total)?watts(total)+' / '+watts(250)+' · '+(remaining>=0?profileText('свободно ','available '):profileText('превышение на ','over by '))+watts(Math.abs(remaining)):profileText('Введите лимиты всех портов','Enter all port limits');
+  $('#profile-budget').textContent=text;
+  save.dataset.invalid=String(Number(!Number.isFinite(total)||remaining<0||inputs.some(el=>!el.validity.valid)));
+  setDisabled();
+ }
+ inputs.forEach(el=>el.addEventListener('input',budget));budget();
+ save.onclick=()=>{
+  const name=$('#profile-name');if(!name.reportValidity()||inputs.some(el=>!el.reportValidity())||save.dataset.invalid==='1')return;
+  submitProfile(p?'profile_update':'profile_save',{id:p?.id,expectedRevision:p?.revision,name:name.value,autoExit:$('#profile-auto').checked,fromCurrent:false,powers:Object.fromEntries(groups.map((g,i)=>[g,Number(inputs[i].value)]))},p,profileEdit);
+ };
 }
 $('#profiles-open').onclick=profilesPanel;
 
