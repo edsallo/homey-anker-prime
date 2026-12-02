@@ -115,8 +115,18 @@ module.exports = class AnkerApp extends Homey.App {
     const a=this.accounts.get(device.getStoreValue('account'));if(!a?.experimental)throw new Error(this.homey.__('offline'));
     const previous=a.profileQueue||Promise.resolve();
     const job=previous.catch(()=>{}).then(async()=>{
-      if(action!=='experimental_refresh')await a.experimental.control(device.getData().sn,action,args,this.snapshot(device).settings,a.connection);
-      await this.refreshProfiles(device);return {ok:true};
+      if (action === 'experimental_refresh') {
+        return {ok:true, experimental:require('./lib/experimental').webProfiles(await this.refreshProfiles(device))};
+      }
+      const result = await a.experimental.control(device.getData().sn,action,args,this.snapshot(device).settings,a.connection);
+      if (!result.ok) return result;
+      try {
+        await this.refreshProfiles(device);
+      } catch (error) {
+        if (!result.confirmed) throw error;
+        return {...result, refreshPending:true};
+      }
+      return result;
     });a.profileQueue=job;return job;
   }
   async profileSettings(device,settings,changed){

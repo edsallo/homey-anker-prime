@@ -1,6 +1,6 @@
 {
   "name": "com.ed.anker-prime",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "description": "Anker Prime A2345 for Homey Pro",
   "main": "app.js",

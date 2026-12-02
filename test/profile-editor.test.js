@@ -24,3 +24,29 @@ test('applying a saved cloud profile sends its verified budget and protocol flag
  await x.control('sn','profile_apply',{id:'existing'},null,connection);assert.deepEqual(calls,[['sn','custom',wire(saved)]]);
  enabled=0;await assert.rejects(x.control('sn','profile_apply',{id:'existing'},null,connection));assert.equal(calls.length,1);
 });
+
+test('copy preserves source protocols and auto-exit, rejects reused slots and stale edits', async()=>{
+ const {webProfile}=require('../lib/experimental');
+ const source=structuredClone(saved), profiles=[source],writes=[];
+ const cloud={async request(path,body){
+  if(path.endsWith('get_device_setting')) return {device_setting:{compatibility_status:0,charging_mode_status:1}};
+  if(path.endsWith('get_charging_device_identity_status_default_true'))return {charging_device_identity_status_default_true:1};
+  if(path.endsWith('get_charging_mode_list'))return {charging_mode_list:profiles};
+  if(!path.endsWith('add_charging_mode'))throw Error('Unexpected cloud write');
+  writes.push(body);profiles.push({...body,id:'copy'});return {};
+ }};
+ const store=new Experimental(cloud);const revision=webProfile(source).revision;
+ const args={id:source.id,expectedRevision:revision,name:'Copy',targetSlot:2};
+ const result=await store.control('sn','profile_duplicate',args,null,null);
+ assert.equal(result.confirmed,'saved');assert.equal(writes.length,1);assert.equal(writes[0].id,undefined);
+ assert.deepEqual(writes[0].power_settings,source.power_settings);assert.equal(writes[0].auto_exit,source.auto_exit);
+ assert.equal((await store.control('sn','profile_duplicate',args)).code,'slot_occupied');
+ source.power_settings.reverse();assert.equal(webProfile(source).revision,revision);
+ source.power_settings[0].power=15;
+ for(const action of ['profile_update','profile_apply','profile_duplicate','profile_delete']){
+  const conflict=await store.control('sn',action,args);
+  assert.equal(conflict.code,'profile_conflict');assert.notEqual(conflict.current.revision,revision);
+ }
+ assert.equal(writes.length,1);profiles.shift();
+ assert.equal((await store.control('sn','profile_update',args)).current,null);
+});

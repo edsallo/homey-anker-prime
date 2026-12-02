@@ -13,6 +13,6 @@ test('web bridge exposes only experimental metadata and dispatches profile comma
  const calls=[];const d={getData:()=>({id:'charger',sn:'sn'}),getStoreValue:()=> 'account'};
  const homey={clock:{getTimezone:()=> 'UTC'},app:{devices:new Set([d]),accounts:new Map([['account',{credentials:{password:'secret'},experimental:{view:()=>({ready:true,profiles:[]})}}]]),overview:()=>[{id:'charger'}],webExperimentalControl:async(...args)=>{calls.push(args);return {ok:true};}}};
  const out=await api.webOverview({homey});assert.equal(out.configured,true);assert.equal(out.devices[0].experimental.ready,true);assert(!JSON.stringify(out).includes('secret'));
- for(const action of ['experimental','experimental_refresh','profile_save','profile_update','profile_apply','profile_delete'])await api.webControl({homey,body:{id:'charger',action,args:{id:'p'}}});assert.equal(calls.length,6);assert(calls.every(([device])=>device===d));
+ for(const action of ['experimental','experimental_refresh','profile_save','profile_update','profile_duplicate','profile_apply','profile_delete'])await api.webControl({homey,body:{id:'charger',action,args:{id:'p'}}});assert.equal(calls.length,7);assert(calls.every(([device])=>device===d));
  await assert.rejects(api.webControl({homey,body:{id:'unknown',action:'profile_delete',args:{id:'p'}}}));
 });
